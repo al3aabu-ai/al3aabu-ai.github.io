@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>حسابك في ثلة</title>
+<link rel="icon" href="logo.png">
+<style>
+  /* The links in the game's account emails open here (Firebase's «action URL»):
+     ?mode=verifyEmail|resetPassword & oobCode & apiKey. */
+  @font-face { font-family: Alexandria; src: url(../fonts/alexandria.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px;
+         font-family: Alexandria, -apple-system, "Segoe UI", Tahoma, sans-serif; line-height: 1.7; color: #2b1a14; background: #f6efe2; }
+  main { width: 100%; max-width: 420px; background: #fff; border: 1px solid #eadfca; border-radius: 20px; padding: 36px 24px 28px; text-align: center; }
+  .logo { width: 150px; height: auto; }
+  h1 { font-size: 24px; line-height: 1.4; margin: 20px 0 8px; }
+  p { margin: 0; font-size: 16px; color: #5d4a40; }
+  form { margin-top: 20px; text-align: right; }
+  label { display: block; font-size: 14px; margin-bottom: 6px; }
+  input { width: 100%; height: 52px; padding: 0 14px; font: inherit; font-size: 16px; border: 1px solid #cdbfa6; border-radius: 12px; background: #fff; color: inherit; }
+  input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #c8963e; outline-offset: 2px; }
+  button { width: 100%; min-height: 52px; margin-top: 14px; border: 0; border-radius: 12px; background: #8a2027; color: #fff; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  .err { color: #a3141d; font-size: 14px; margin-top: 10px; }
+  footer { margin-top: 28px; padding-top: 16px; border-top: 1px solid #eee5d5; font-size: 13px; color: #7a675c; }
+  footer a { color: #8a2027; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="logo.png" alt="ثلة" width="360" height="306">
+  <div aria-live="polite">
+    <h1 id="title">لحظة…</h1>
+    <p id="text"></p>
+  </div>
+  <form id="form" hidden>
+    <input type="email" id="user" autocomplete="username" hidden>
+    <label for="pass">كلمة المرور الجديدة</label>
+    <input type="password" id="pass" autocomplete="new-password" minlength="6" required>
+    <button id="save">حفظ كلمة المرور</button>
+    <p class="err" id="err" role="alert" hidden></p>
+  </form>
+  <button id="retry" hidden>حاول مرة أخرى</button>
+  <noscript><p>فعّل JavaScript في المتصفح ثم افتح الرابط من جديد.</p></noscript>
+  <footer>للمساعدة: <a href="mailto:thullahapps@gmail.com">thullahapps@gmail.com</a></footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const mode = q.get('mode'), oobCode = q.get('oobCode'), key = q.get('apiKey');
+// The code works once: it does not stay in the address bar or the history.
+history.replaceState(null, '', location.pathname);
+
+function say(title, text) { $('title').textContent = title; $('text').textContent = text || ''; }
+
+async function call(method, body) {
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:${method}?key=${encodeURIComponent(key)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((d.error && d.error.message) || 'FAILED');
+  return d;
+}
+
+const dead = (e) => /OOB_CODE/.test(e.message);
+
+function failed(e, again) {
+  $('form').hidden = true;
+  if (dead(e)) {
+    if (mode === 'verifyEmail') say('هذا الرابط انتهى أو سبق استخدامه', 'الغالب أن بريدك مؤكد، فارجع إلى التطبيق وكمّل اللعب. وإن بقي التنبيه في صفحة حسابك فاطلب رابطاً جديداً منها.');
+    else say('هذا الرابط انتهى أو سبق استخدامه', 'اطلب رابطاً جديداً من «نسيت كلمة المرور؟» في التطبيق.');
+    return;
+  }
+  say('تعذّر الاتصال', 'تأكد من الإنترنت ثم حاول مرة أخرى.');
+  $('retry').hidden = false;
+  $('retry').onclick = () => { $('retry').hidden = true; again(); };
+}
+
+async function verify() {
+  say('نؤكد بريدك…');
+  try {
+    await call('update', { oobCode });
+    say('تم تأكيد بريدك', 'ارجع إلى التطبيق وكمّل اللعب.');
+  } catch (e) { failed(e, verify); }
+}
+
+async function reset() {
+  say('لحظة…');
+  try {
+    const { email } = await call('resetPassword', { oobCode });
+    say('كلمة مرور جديدة', email ? `لحساب ${email}` : '');
+    $('user').value = email || '';
+    $('form').hidden = false;
+  } catch (e) { failed(e, reset); }
+}
+
+$('form').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const fail = (t) => { $('err').textContent = t; $('err').hidden = !t; };
+  const newPassword = $('pass').value;
+  if (newPassword.length < 6) return fail('كلمة المرور ٦ أحرف على الأقل.');
+  fail('');
+  $('save').disabled = true;
+  try {
+    await call('resetPassword', { oobCode, newPassword });
+    $('form').hidden = true;
+    say('تم تغيير كلمة المرور', 'ارجع إلى التطبيق وسجّل الدخول بها.');
+  } catch (e) {
+    if (dead(e)) failed(e);
+    else if (/PASSWORD/.test(e.message)) fail('اختر كلمة مرور أقوى.');
+    else fail('تعذّر الحفظ. تأكد من الإنترنت ثم حاول مرة أخرى.');
+  } finally { $('save').disabled = false; }
+};
+
+if (!oobCode || !key || !['verifyEmail', 'resetPassword'].includes(mode)) say('الرابط غير مكتمل', 'افتحه من الرسالة نفسها مرة أخرى.');
+else if (mode === 'verifyEmail') verify();
+else reset();
+</script>
+</body>
+</html>
